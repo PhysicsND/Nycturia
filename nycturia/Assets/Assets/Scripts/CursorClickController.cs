@@ -1,9 +1,11 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 /// <summary>
-/// Toggles the cursor between free and locked, and, while it is free,
-/// turns left-clicks into raycasts that trigger <see cref="ClickableObject"/>s.
+/// Toggles the cursor between free and locked, shows a prompt over <see cref="ClickableObject"/>s
+/// and triggers them on left-click. The player points with the cursor while it is free,
+/// and with a dot in the middle of the screen while it is locked.
 /// Clicks on UI are left to Unity's EventSystem and never reach objects behind it.
 /// Attach one instance to the player or another always-active object.
 /// </summary>
@@ -25,6 +27,14 @@ public class CursorClickController : MonoBehaviour
 
     [Tooltip("How far away, in world units, an object can be clicked.")]
     [SerializeField, Min(0f)] private float maxClickDistance = 10f;
+
+    [Tooltip("Optional text that shows the hovered object's prompt next to the pointer.")]
+    [SerializeField] private Text hoverPrompt;
+
+    [Tooltip("Optional dot in the middle of the screen, shown while the cursor is locked.")]
+    [SerializeField] private GameObject centreDot;
+
+    private ClickableObject hovered;
 
     /// <summary>
     /// True while the cursor is free and visible. Other scripts can read this,
@@ -59,10 +69,32 @@ public class CursorClickController : MonoBehaviour
             SetCursorActive(!IsCursorActive);
         }
 
-        if (IsCursorActive && Input.GetMouseButtonDown(LeftMouseButton) && !IsPointerOverUI())
+        // A locked cursor cannot touch UI, so only a free one can be blocked by it.
+        Vector2 pointer = GetPointerPosition();
+        bool canInteract = !IsCursorActive || !IsPointerOverUI();
+        SetHovered(canInteract ? FindClickableAt(pointer) : null);
+
+        if (hovered == null)
         {
-            TryClick();
+            return;
         }
+
+        // The prompt's canvas is Screen Space - Overlay, where positions are screen pixels.
+        if (hoverPrompt != null)
+        {
+            hoverPrompt.rectTransform.position = pointer;
+        }
+
+        if (Input.GetMouseButtonDown(LeftMouseButton))
+        {
+            hovered.Click();
+        }
+    }
+
+    private void OnDisable()
+    {
+        // Clears the prompt when another script, such as LaptopUI, takes over the cursor.
+        SetHovered(null);
     }
 
     private void OnApplicationFocus(bool hasFocus)
@@ -80,6 +112,17 @@ public class CursorClickController : MonoBehaviour
         IsCursorActive = active;
         Cursor.lockState = active ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = active;
+
+        if (centreDot != null)
+        {
+            centreDot.SetActive(!active);
+        }
+    }
+
+    /// <summary>Where the player is pointing: the cursor, or the screen's centre while it is locked.</summary>
+    private Vector2 GetPointerPosition()
+    {
+        return IsCursorActive ? (Vector2)Input.mousePosition : playerCamera.pixelRect.center;
     }
 
     /// <summary>True if the cursor is over a UI element that has Raycast Target enabled.</summary>
@@ -90,26 +133,35 @@ public class CursorClickController : MonoBehaviour
         return eventSystem != null && eventSystem.IsPointerOverGameObject();
     }
 
-    /// <summary>Casts a ray through the cursor and clicks the first object hit, if clickable.</summary>
-    private void TryClick()
+    /// <summary>Returns the clickable object at a screen position, or null if there is none.</summary>
+    private ClickableObject FindClickableAt(Vector2 screenPosition)
     {
-        Ray ray = playerCamera.ScreenPointToRay(Input.mousePosition);
+        Ray ray = playerCamera.ScreenPointToRay(screenPosition);
 
-        // Only the nearest hit counts, so walls block clicks on objects behind them.
-        if (!Physics.Raycast(ray, out RaycastHit hit, maxClickDistance)
-            || !hit.collider.CompareTag(ClickableTag))
+        // Only the nearest hit counts, so walls block objects behind them.
+        if (Physics.Raycast(ray, out RaycastHit hit, maxClickDistance)
+            && hit.collider.CompareTag(ClickableTag)
+            && ClickableObject.TryFind(hit.collider, out ClickableObject clickable))
+        {
+            return clickable;
+        }
+
+        return null;
+    }
+
+    /// <summary>Remembers the hovered object and shows or hides its prompt.</summary>
+    private void SetHovered(ClickableObject clickable)
+    {
+        if (clickable == hovered)
         {
             return;
         }
 
-        // Runs only on a click that hit a tagged object, never every frame.
-        if (hit.collider.TryGetComponent(out ClickableObject clickable))
+        hovered = clickable;
+
+        if (hoverPrompt != null)
         {
-            clickable.Click();
-        }
-        else
-        {
-            Debug.LogWarning($"'{hit.collider.name}' is tagged {ClickableTag} but has no ClickableObject.", hit.collider);
+            hoverPrompt.text = hovered != null ? hovered.HoverText : string.Empty;
         }
     }
 }

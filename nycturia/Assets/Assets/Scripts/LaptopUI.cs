@@ -24,6 +24,7 @@ public class LaptopUI : MonoBehaviour
     [SerializeField] private UnityEvent onClosed = new UnityEvent();
 
     private GameObject currentApp;
+    private bool cursorWasActive;
 
     /// <summary>True while the laptop fills the screen.</summary>
     public bool IsOpen { get; private set; }
@@ -52,12 +53,13 @@ public class LaptopUI : MonoBehaviour
 
         IsOpen = true;
         screen.SetActive(true);
+        cursorWasActive = cursorController.IsCursorActive;
         cursorController.SetCursorActive(true);
         cursorController.enabled = false;
         onOpened.Invoke();
     }
 
-    /// <summary>Hides the laptop, locks the cursor and returns control to the player.</summary>
+    /// <summary>Hides the laptop, restores the cursor to how it was and returns control to the player.</summary>
     public void Close()
     {
         if (!IsOpen)
@@ -69,7 +71,7 @@ public class LaptopUI : MonoBehaviour
         CloseApp();
         screen.SetActive(false);
         cursorController.enabled = true;
-        cursorController.SetCursorActive(false);
+        cursorController.SetCursorActive(cursorWasActive);
         onClosed.Invoke();
     }
 
